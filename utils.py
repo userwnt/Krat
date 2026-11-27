@@ -7,6 +7,7 @@ import socket
 import os
 import struct
 import zstandard as zst
+import traceback
 ids = count()
 class IncompleteHeaderError(Exception):
     def __init__(self, expected: int, actual: int):
@@ -15,6 +16,14 @@ class IncompleteHeaderError(Exception):
         )
         self.expected = expected
         self.actual = actual
+class InvalidHeaderError(Exception):
+    def __init__(self, fmt: str, data: bytes, reason: str):
+        super().__init__(
+            f"invalid header: cannot unpack {len(data)} bytes with format '{fmt}': {reason}"
+        )
+        self.fmt = fmt
+        self.data = data
+        self.reason = reason
 class IncompletePayloadError(Exception):
     def __init__(self, expected: int, actual: int):
         super().__init__(
@@ -37,19 +46,48 @@ def send_ce(sock:socket.socket,cipher:ChaCha20Poly1305,message:bytes | bytearray
     except Exception as e:
         return False,e
 def recv(sock:socket.socket,head_len:int = 4,fmt:str = ">I") -> tuple[Literal[True],bytes | bytearray] | tuple[Literal[False],Exception]:
-    if head_len <= 0:
-        return True,b""
-    else:
-        try:
+    try:
+        if head_len <= 0:
+            raise ValueError(f"Are you Louis XVI? The message header length you set is actually {head_len}! that's hilarious, HAHAHA!")
+        else:
             head = bytearray()
             while len(head) < head_len:
-                data = sock.recv(head_len - len(head))
-                if not data:
-                    raise IncompleteHeaderError(head_len,len(head))
+                try:
+                    data = sock.recv(head_len - len(head))
+                except Exception:
+                    print(traceback.format_exc()) #这里后面会将发生的错误都捕获并处理,下面那个也是
+                    break
                 else:
-                    head += data
-            body_len = struct.unpack(fmt,head)[0]
-            if body_len <= 0:
-                return True,b""
+                    if not data:
+                        raise IncompletePayloadError(head_len,len(head))
+                    else:
+                        head += data
+            try:
+                body_len = struct.unpack(fmt,head)[0]
+            except Exception as e:
+                raise InvalidHeaderError(fmt,head,str(e)) from e
             else:
-                
+                body = bytearray()
+                while len(body) < body_len:
+                    try:
+                        data = sock.recv(body_len - len(body))
+                    except Exception:
+                        print(traceback.format_exc())
+                        break
+                    else:
+                        if not data:
+                            raise IncompletePayloadError(body_len,len(body))
+                        else:
+                            body += data
+            return True,body
+    except Exception as e:
+        return False,e
+def recv_ce(sock:socket.socket,cipher:ChaCha20Poly1305,nonce:bytes | bytearray,head_len:int = 4,fmt:str = ">I") -> tuple[Literal[True],bytes | bytearray] | tuple[Literal[False],Exception]:
+    ok,data = recv(sock,head_len,fmt)
+    if ok:
+        try:
+            return ok,zst.decompress(cipher.decrypt(nonce,data))
+        except Exception as e:
+            return False,e
+    else:
+        return ok,data
