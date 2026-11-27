@@ -38,9 +38,9 @@ def send(sock:socket.socket,message:bytes | bytearray,fmt:str = ">I") -> tuple[L
         return True,None
     except Exception as e:
         return False,e
-def send_ce(sock:socket.socket,cipher:ChaCha20Poly1305,message:bytes | bytearray,nonce:bytes | bytearray,level:int = 3,fmt:str = ">I") -> tuple[Literal[True],None] | tuple[Literal[False],Exception]:
+def send_ce(sock:socket.socket,cipher:ChaCha20Poly1305,message:bytes | bytearray,nonce:bytes | bytearray,level:int = 3,fmt:str = ">I",aad_data:bytes| bytearray = b"") -> tuple[Literal[True],None] | tuple[Literal[False],Exception]:
     try:
-        data = cipher.encrypt(nonce,zst.compress(message,level))
+        data = cipher.encrypt(nonce,zst.compress(message,level),aad_data)
         ok,err = send(sock,data,fmt)
         return ok,err
     except Exception as e:
@@ -82,11 +82,11 @@ def recv(sock:socket.socket,head_len:int = 4,fmt:str = ">I") -> tuple[Literal[Tr
             return True,body
     except Exception as e:
         return False,e
-def recv_ce(sock:socket.socket,cipher:ChaCha20Poly1305,nonce:bytes | bytearray,head_len:int = 4,fmt:str = ">I") -> tuple[Literal[True],bytes | bytearray] | tuple[Literal[False],Exception]:
+def recv_ce(sock:socket.socket,cipher:ChaCha20Poly1305,nonce:bytes | bytearray,head_len:int = 4,fmt:str = ">I",aad_data:bytes| bytearray = b"") -> tuple[Literal[True],bytes | bytearray] | tuple[Literal[False],Exception]:
     ok,data = recv(sock,head_len,fmt)
     if ok:
         try:
-            return ok,zst.decompress(cipher.decrypt(nonce,data))
+            return ok,zst.decompress(cipher.decrypt(nonce,data,aad_data))
         except Exception as e:
             return False,e
     else:
