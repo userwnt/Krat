@@ -44,6 +44,8 @@ def send(sock:socket.socket,message:bytes | bytearray,fmt:str = ">I") -> tuple[L
     except Exception as e:
         return False,e
 def send_ce(sock:socket.socket,cipher:ChaCha20Poly1305,message:bytes | bytearray,nonce:bytes | bytearray,level:int = 3,fmt:str = ">I",aad_data:bytes| bytearray = b"") -> tuple[Literal[True],None] | tuple[Literal[False],Exception]:
+    if (level <= 0) or (level > 22):
+        level = 3
     try:
         data = cipher.encrypt(nonce,zst.compress(message,level),aad_data)
         ok,err = send(sock,data,fmt)
