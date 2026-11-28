@@ -1,14 +1,15 @@
 # KryptonRAT
 
-Your language now: English
+Your language now: **English**
 
-Select Languages: [简体中文](README_FILES/readme_zh-CN.md)
+Select Languages: [简体中文](README_zh.md)
 
 > Hey, this is a RAT co-created by me and [gurew23](https://github.com/gurew23)
 > 
-> Please do not use it for illegal purposes.
+> **Please do not use it for <u>illegal purposes</u>, or you will end up living in an iron house!**
 
 ## What is Rat?
-RAT(Remote Access Trojan) 
+RAT (Remote Access Trojan) 
 This is a classic C2 (Command & Control) RAT written in Python.
-Architecture: **Server (Controller) ↔ Client (Agent)** over TCP socket.
+
+**Architecture**: ***Server (Controller)*** ↔ ***Client (Agent)*** over TCP socket.
