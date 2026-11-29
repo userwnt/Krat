@@ -132,3 +132,5 @@ def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict
                     continue
                 cli_key,cli_nonce,aad_data = blake2bhash(cli_priv,32),blake2bhash(cli_priv,12),blake2bhash(cli_priv,1024)
                 client_table[next(ids)] = {"sock":conn,"key":cli_key,"nonce":cli_nonce,"aad":aad_data,"addr":addr}
+        else:
+            time.sleep(args["sleep_time"])
