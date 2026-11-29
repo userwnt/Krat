@@ -99,7 +99,7 @@ def recv_ce(sock:socket.socket,cipher:ChaCha20Poly1305,nonce:bytes | bytearray,h
         return ok,data
 def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict[int,dict[str,Any]] | dict,args:dict[str,Any]):
     server_pub = priv_key.public_key().public_bytes(serialization.Encoding.Raw,serialization.PublicFormat.Raw)
-    while True:
+    while not args["stop"]:
         while args["running"]:
             try:
                 conn,addr = sock.accept()
@@ -129,12 +129,12 @@ def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict
                     continue
                 cli_key,cli_nonce,aad_data = blake2bhash(cli_priv,32),blake2bhash(cli_priv,12),blake2bhash(cli_priv,1024)
                 cid = next(ids)
-                client_table[cid] = {"sock":conn,"cipher":ChaCha20Poly1305(cli_key),"nonce":cli_nonce,"aad":aad_data,"addr":addr}
+                client_table[cid] = {"sock":conn,"cipher":ChaCha20Poly1305(cli_key),"nonce":cli_nonce,"aad":aad_data,"addr":addr,"cid":cid}
                 print(f"New client #{cid} has connected.")
         else:
             time.sleep(args["sleep_time"])
 def send_thread(queue:list[list[int,bytes | bytearray]],client_table:dict[int,dict[str,Any]] | dict,args:dict[str,Any]):
-    while True:
+    while not args["stop"]:
         while args["running"]:
             if queue:
                 cid,message = queue.pop(0)
@@ -149,12 +149,9 @@ def send_thread(queue:list[list[int,bytes | bytearray]],client_table:dict[int,di
                             client_table.pop(cid,None)
                             print(f"Dead client #{cid} has been kicked.")
                         elif isinstance(err,OSError):
-                            if err.errno in (en.EHOSTUNREACH,en.EHOSTDOWN,en.ENETUNREACH):
-                                cli["sock"].close()
-                                client_table.pop(cid,None)
-                                print(f"Dead client #{cid} has been kicked.")
-                            elif err.errno in (en.ENOMEM,en.ENOBUFS):
-                                queue.append([cid,message])
+                            cli["sock"].close()
+                            client_table.pop(cid,None)
+                            print(f"Dead client #{cid} has been kicked.")
                         else:
                             print("".join(traceback.format_exception(err)))
                             queue.append([cid,message])
@@ -163,3 +160,33 @@ def send_thread(queue:list[list[int,bytes | bytearray]],client_table:dict[int,di
             else:
                 time.sleep(args["sleep_time"])
         time.sleep(args["sleep_time"])
+def recv_thread(output_list:list,client_table:dict[int,dict[str,Any]] | dict,args:dict[str,Any]):
+    while not args["stop"]:
+        while args["running"]:
+            if client_table:
+                for c in client_table.values():
+                    ok,data = recv_ce(c["sock"],c["cipher"],c["nonce"],args["head_len"],args["fmt"],c["aad"],args["sleep_time"])
+                    if ok:
+                        if data != b"":
+                            output_list.append([c["cid"],data])
+                        else:
+                            c["sock"].close()
+                            client_table.pop(c["cid"],None)
+                            print(f"Dead client #{c["cid"]} has been kicked.")
+                    else:
+                        if isinstance(data,(TimeoutError,BlockingIOError)):
+                            pass
+                        elif isinstance(data,(ConnectionAbortedError,ConnectionResetError)):
+                            c["sock"].close()
+                            client_table.pop(c["cid"],None)
+                            print(f"Dead client #{c["cid"]} has been kicked.")
+                        elif isinstance(data,OSError):
+                            c["sock"].close()
+                            client_table.pop(c["cid"],None)
+                            print(f"Dead client #{c["cid"]} has been kicked.")
+                        else:
+                            print("".join(traceback.format_exception(data)))
+            else:
+                time.sleep(args["sleep_time"])
+        else:
+            time.sleep(args["sleep_time"])
