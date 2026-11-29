@@ -9,6 +9,7 @@ import struct
 import zstandard as zst
 import traceback
 import hashlib
+import errno as en
 ids = count()
 class IncompleteHeaderError(Exception):
     def __init__(self, expected: int, actual: int):
@@ -59,11 +60,9 @@ def recv(sock:socket.socket,head_len:int = 4,fmt:str = ">I",sleep_time:int | flo
             while len(head) < head_len:
                 try:
                     data = sock.recv(head_len - len(head))
-                except (TimeoutError,BlockingIOError):
+                except (TimeoutError,BlockingIOError) as e:
                     time.sleep(sleep_time)
                     continue
-                except Exception:
-                    print(traceback.format_exc())
                 else:
                     if not data:
                         raise IncompletePayloadError(head_len,len(head))
@@ -81,8 +80,6 @@ def recv(sock:socket.socket,head_len:int = 4,fmt:str = ">I",sleep_time:int | flo
                     except (TimeoutError,BlockingIOError):
                         time.sleep(sleep_time)
                         continue
-                    except Exception:
-                        print(traceback.format_exc())
                     else:
                         if not data:
                             raise IncompletePayloadError(body_len,len(body))
@@ -116,7 +113,7 @@ def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict
                 conn.settimeout(args["timeout"])
                 s_ok,_ = send(conn,server_pub,args["fmt"])
                 if s_ok:
-                    r_ok,data = recv(conn,args["head_len"],args["fmt"])
+                    r_ok,data = recv(conn,args["head_len"],args["fmt"],args["sleep_time"])
                     if r_ok:
                         if len(data) != 32:
                             conn.close()
@@ -131,6 +128,38 @@ def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict
                     conn.close()
                     continue
                 cli_key,cli_nonce,aad_data = blake2bhash(cli_priv,32),blake2bhash(cli_priv,12),blake2bhash(cli_priv,1024)
-                client_table[next(ids)] = {"sock":conn,"key":cli_key,"nonce":cli_nonce,"aad":aad_data,"addr":addr}
+                cid = next(ids)
+                client_table[cid] = {"sock":conn,"cipher":ChaCha20Poly1305(cli_key),"nonce":cli_nonce,"aad":aad_data,"addr":addr}
+                print(f"New client #{cid} has connected.")
         else:
             time.sleep(args["sleep_time"])
+def send_thread(queue:list[list[int,bytes | bytearray]],client_table:dict[int,dict[str,Any]] | dict,args:dict[str,Any]):
+    while True:
+        while args["running"]:
+            if queue:
+                cid,message = queue.pop(0)
+                cli = client_table.get(cid)
+                if cli:
+                    ok,err = send_ce(cli["sock"],cli["cipher"],message,cli["nonce"],args["level"],args["fmt"],cli["aad"])
+                    if not ok:
+                        if isinstance(err,TimeoutError,BlockingIOError):
+                            queue.append([cid,message])
+                        elif isinstance(err,(ConnectionAbortedError,ConnectionResetError,BrokenPipeError)):
+                            cli["sock"].close()
+                            client_table.pop(cid,None)
+                            print(f"Dead client #{cid} has been kicked.")
+                        elif isinstance(err,OSError):
+                            if err.errno in (en.EHOSTUNREACH,en.EHOSTDOWN,en.ENETUNREACH):
+                                cli["sock"].close()
+                                client_table.pop(cid,None)
+                                print(f"Dead client #{cid} has been kicked.")
+                            elif err.errno in (en.ENOMEM,en.ENOBUFS):
+                                queue.append([cid,message])
+                        else:
+                            print("".join(traceback.format_exception(err)))
+                            queue.append([cid,message])
+                    else:
+                        client_table[cid]["nonce"] = blake2bhash(client_table[cid]["nonce"],12)
+            else:
+                time.sleep(args["sleep_time"])
+        time.sleep(args["sleep_time"])
