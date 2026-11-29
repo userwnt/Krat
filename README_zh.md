@@ -4,7 +4,7 @@
 
 选择语言: [English](README.md)
 
-> 嘿，这是由我和[gurew23](https://github.com/gurew23)共同开发的一个RAT
+> 嘿，这是由我和[JustCoding-GUREW](https://github.com/justcoding-gurew)共同开发的一个RAT
 > 
 > **请不要将其用于非法目的，否则<u>你最终将会住进铁窗之中</u>！**
 
