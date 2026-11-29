@@ -5,8 +5,6 @@ from typing import Any,Literal
 from itertools import count
 import socket
 import time
-import os
-import secrets
 import struct
 import zstandard as zst
 import traceback
@@ -34,7 +32,7 @@ class IncompletePayloadError(Exception):
         )
         self.expected = expected
         self.actual = actual
-def hash(b:bytes | bytearray,size:int) -> bytes | bytearray:
+def blake2bhash(b:bytes | bytearray,size:int) -> bytes | bytearray:
     return hashlib.blake2b(b,digest_size=size).digest()
 def send(sock:socket.socket,message:bytes | bytearray,fmt:str = ">I") -> tuple[Literal[True],None] | tuple[Literal[False],Exception]:
     try:
@@ -135,5 +133,5 @@ def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict
                 else:
                     conn.close()
                     continue
-                cli_key,cli_nonce,aad_data = hash(cli_priv,32),hash(cli_priv,12),os.urandom(secrets.randbelow(1025))
+                cli_key,cli_nonce,aad_data = blake2bhash(cli_priv,32),blake2bhash(cli_priv,12),blake2bhash(cli_priv,1024)
                 client_table[next(ids)] = {"sock":conn,"key":cli_key,"nonce":cli_nonce,"aad":aad_data,"addr":addr}
