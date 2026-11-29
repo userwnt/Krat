@@ -149,9 +149,7 @@ def send_thread(queue:list[list[int,bytes | bytearray]],client_table:dict[int,di
                             client_table.pop(cid,None)
                             print(f"Dead client #{cid} has been kicked.")
                         elif isinstance(err,OSError):
-                            cli["sock"].close()
-                            client_table.pop(cid,None)
-                            print(f"Dead client #{cid} has been kicked.")
+                            print(f"SendThread:OSError[errno={err.errno},cid={cid}]")
                         else:
                             print("".join(traceback.format_exception(err)))
                             queue.append([cid,message])
@@ -181,9 +179,7 @@ def recv_thread(output_list:list,client_table:dict[int,dict[str,Any]] | dict,arg
                             client_table.pop(c["cid"],None)
                             print(f"Dead client #{c["cid"]} has been kicked.")
                         elif isinstance(data,OSError):
-                            c["sock"].close()
-                            client_table.pop(c["cid"],None)
-                            print(f"Dead client #{c["cid"]} has been kicked.")
+                            print(f"RecvThread:OSError[errno={data.errno},cid={c['cid']}]")
                         else:
                             print("".join(traceback.format_exception(data)))
             else:
