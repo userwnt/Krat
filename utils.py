@@ -119,14 +119,11 @@ def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict
                     r_ok,data = recv(conn,args["head_len"],args["fmt"])
                     if r_ok:
                         if len(data) != 32:
+                            conn.close()
                             continue
                         else:
-                            if len(data) != 32:
-                                conn.close()
-                                continue
-                            else:
-                                cli_pub = X25519PublicKey.from_public_bytes(data)
-                                cli_priv = priv_key.exchange(cli_pub)
+                            cli_pub = X25519PublicKey.from_public_bytes(data)
+                            cli_priv = priv_key.exchange(cli_pub)
                     else:
                         conn.close()
                         continue
