@@ -38,7 +38,7 @@ def blake2bhash(b:bytes | bytearray,size:int) -> bytes | bytearray:
 def send(sock:socket.socket,message:bytes | bytearray,fmt:str = ">I"):
     head = struct.pack(fmt,len(message))
     sock.sendall(head+message)
-def send_ce(sock:socket.socket,cipher:ChaCha20Poly1305,message:bytes | bytearray,nonce:bytes | bytearray,level:int = 3,fmt:str = ">I",aad_data:bytes| bytearray = b""):
+def send_ce(sock:socket.socket,cipher:ChaCha20Poly1305,message:bytes | bytearray,nonce:bytes | bytearray,aad_data:bytes| bytearray = b"",level:int = 3,fmt:str = ">I"):
     if (level <= 0) or (level > 22):
         level = 3
     data = cipher.encrypt(nonce,zst.compress(message,level),aad_data)
@@ -66,6 +66,6 @@ def recv(sock:socket.socket,head_len:int = 4,fmt:str = ">I",sleep_time = 0.25) -
     else:
         body = _r(sock,body_len,IncompletePayloadError,sleep_time)
     return body
-def recv_ce(sock:socket.socket,cipher:ChaCha20Poly1305,nonce:bytearray | bytes,head_len:int = 4,fmt:str = ">I",sleep_time = 0.25,aad_data:bytes | bytearray = b"") -> bytearray:
+def recv_ce(sock:socket.socket,cipher:ChaCha20Poly1305,nonce:bytearray | bytes,aad_data:bytes | bytearray = b"",head_len:int = 4,fmt:str = ">I",sleep_time = 0.25) -> bytearray:
     data = recv(sock,head_len,fmt,sleep_time)
     return zst.decompress(cipher.decrypt(nonce,data,aad_data))
