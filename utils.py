@@ -78,7 +78,7 @@ def recv_ce(sock:socket.socket,cipher:ChaCha20Poly1305,nonce:bytearray | bytes,a
     data = recv(sock,head_len,fmt,sleep_time)
     return zst.decompress(cipher.decrypt(nonce,data,aad_data))
 def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict[int,dict[str,Any]] | dict,lock:threading.Lock,args:dict[str,Any],idg:count[int]):
-    pub_key = priv_key.public_key().public_bytes(serialization.Encoding.Raw,serialization.PublicFormat.Raw)
+    pub_key = priv_key.generate().public_key().public_bytes(serialization.Encoding.Raw,serialization.PublicFormat.Raw)
     while args["running"]:
         try:
             conn,addr = sock.accept()
