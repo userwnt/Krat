@@ -96,7 +96,7 @@ def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict
             if ok:
                 conn.settimeout(args["timeout"])
                 try:
-                    cli_pub = recv(conn,args["head_len"],args["fmt"],args["sleep_time"],args["retry_count"])
+                    cli_pub = bytes(recv(conn,args["head_len"],args["fmt"],args["sleep_time"],args["retry_count"]))
                 except (IncompleteHeaderError,IncompletePayloadError,InvalidHeaderError,NoMessageError):
                     conn.close()
                     continue
