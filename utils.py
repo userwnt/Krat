@@ -1,17 +1,19 @@
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey,X25519PublicKey
 from cryptography.hazmat.primitives import serialization
-from typing import Any,Literal
+from typing import Any
 from itertools import count
 import socket
 import time
 import struct
 import zstandard as zst
 import hashlib
-import errno as en
-import sys
 import threading
+import traceback
 ids = count()
+class NoMessageError(Exception):
+    def __init__(self):
+        super().__init__("no message available")
 class IncompleteHeaderError(Exception):
     def __init__(self, expected: int, actual: int):
         super().__init__(
@@ -34,7 +36,7 @@ class IncompletePayloadError(Exception):
         )
         self.expected = expected
         self.actual = actual
-def blake2bhash(b:bytes | bytearray,size:int) -> bytes | bytearray:
+def bhash(b:bytes | bytearray,size:int) -> bytes | bytearray:
     return hashlib.blake2b(b,digest_size=size).digest()
 def send(sock:socket.socket,message:bytes | bytearray,fmt:str = ">I"):
     head = struct.pack(fmt,len(message))
@@ -44,12 +46,17 @@ def send_ce(sock:socket.socket,cipher:ChaCha20Poly1305,message:bytes | bytearray
         level = 3
     data = cipher.encrypt(nonce,zst.compress(message,level),aad_data)
     send(sock,data,fmt)
-def _r(sock:socket.socket,size:int,err:IncompleteHeaderError | IncompletePayloadError,sleep_time:int | float = 0.25) -> bytearray:
+def _r(sock:socket.socket,size:int,err:IncompleteHeaderError | IncompletePayloadError,sleep_time:int | float = 0.25,count:int | None = None) -> bytearray:
     pool = bytearray()
+    if count: ec = 0
     while len(pool) < size:
         try:
             data = sock.recv(size - len(pool))
         except (TimeoutError,BlockingIOError):
+            if count:
+                ec += 1
+                if ec == count:
+                    raise NoMessageError
             time.sleep(sleep_time)
             continue
         else:
@@ -58,15 +65,52 @@ def _r(sock:socket.socket,size:int,err:IncompleteHeaderError | IncompletePayload
             else:
                 pool += data
     return pool
-def recv(sock:socket.socket,head_len:int = 4,fmt:str = ">I",sleep_time = 0.25) -> bytearray:
-    head = _r(sock,head_len,IncompleteHeaderError,sleep_time)
+def recv(sock:socket.socket,head_len:int = 4,fmt:str = ">I",sleep_time = 0.25,count:int | None = None) -> bytearray:
+    head = _r(sock,head_len,IncompleteHeaderError,sleep_time,count)
     try:
         body_len = struct.unpack(fmt,head)[0]
     except struct.error as e:
         raise InvalidHeaderError(fmt,head,str(e)) from e
     else:
-        body = _r(sock,body_len,IncompletePayloadError,sleep_time)
+        body = _r(sock,body_len,IncompletePayloadError,sleep_time,count)
     return body
 def recv_ce(sock:socket.socket,cipher:ChaCha20Poly1305,nonce:bytearray | bytes,aad_data:bytes | bytearray = b"",head_len:int = 4,fmt:str = ">I",sleep_time = 0.25) -> bytearray:
     data = recv(sock,head_len,fmt,sleep_time)
     return zst.decompress(cipher.decrypt(nonce,data,aad_data))
+def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict[int,dict[str,Any]] | dict,lock:threading.Lock,args:dict[str,Any],idg:count[int]):
+    pub_key = priv_key.public_key().public_bytes(serialization.Encoding.Raw,serialization.PublicFormat.Raw)
+    while args["running"]:
+        try:
+            conn,addr = sock.accept()
+        except Exception as e:
+            print("".join(traceback.format_exception(e)))
+        else:
+            ok = False
+            for _ in range(args["retry_count"]):
+                try:
+                    send(conn,pub_key,args["fmt"])
+                except:
+                    pass
+                else:
+                    ok = True
+                    break
+            if ok:
+                conn.settimeout(args["timeout"])
+                try:
+                    cli_pub = recv(conn,args["head_len"],args["fmt"],args["sleep_time"],args["retry_count"])
+                except (IncompleteHeaderError,IncompletePayloadError,InvalidHeaderError,NoMessageError):
+                    conn.close()
+                    continue
+                else:
+                    if len(cli_pub) == 32:
+                        share_key = priv_key.exchange(X25519PublicKey.from_public_bytes(cli_pub))
+                        key,nonce,aad = bhash(share_key,32),bhash(share_key,12),bhash(share_key,64)
+                        with lock:
+                            cid = next(idg)
+                            client_table[cid] = {"sock":conn,"addr":addr,"cipher":ChaCha20Poly1305(key),"nonce":nonce,"aad":aad,"id":cid}
+                    else:
+                        conn.close()
+                        continue
+            else:
+                conn.close()
+                continue
