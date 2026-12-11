@@ -10,6 +10,7 @@ import zstandard as zst
 import hashlib
 import errno as en
 import sys
+import threading
 ids = count()
 class IncompleteHeaderError(Exception):
     def __init__(self, expected: int, actual: int):
