@@ -10,7 +10,6 @@ import zstandard as zst
 import hashlib
 import threading
 import traceback
-ids = count()
 class NoMessageError(Exception):
     def __init__(self):
         super().__init__("no message available")
