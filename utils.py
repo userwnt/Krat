@@ -88,8 +88,8 @@ def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict
             for _ in range(args["retry_count"]):
                 try:
                     send(conn,pub_key,args["fmt"])
-                except:
-                    pass
+                except Exception as e:
+                    print("".join(traceback.format_exception(e)))
                 else:
                     ok = True
                     break
@@ -97,7 +97,7 @@ def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict
                 conn.settimeout(args["timeout"])
                 try:
                     cli_pub = bytes(recv(conn,args["head_len"],args["fmt"],args["sleep_time"],args["retry_count"]))
-                except (IncompleteHeaderError,IncompletePayloadError,InvalidHeaderError,NoMessageError):
+                except (IncompleteHeaderError,IncompletePayloadError,InvalidHeaderError,NoMessageError,ConnectionAbortedError,ConnectionResetError):
                     conn.close()
                     continue
                 else:
