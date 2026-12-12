@@ -109,6 +109,7 @@ def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict
                         with lock:
                             cid = next(idg)
                             client_table[cid] = {"sock":conn,"addr":addr,"cipher":ChaCha20Poly1305(key),"nonce":nonce,"aad":aad,"id":cid}
+                            conn.settimeout(None)
                     else:
                         conn.close()
                         continue
@@ -121,18 +122,26 @@ def send_thread(queue:list[tuple[int,bytes | bytearray]],client_table:dict[int,d
             try:
                 cid,message = queue.pop(0)
             except IndexError:
-                continue
+                break
             else:
-                cli = client_table.get(cid)
-                if cli:
-                    sock,cipher,nonce,aad = cli["sock"],cli["cipher"],cli["nonce"],cli["aad"]
-                    try:
-                        send_ce(sock,cipher,message,nonce,aad,args["level"],args["fmt"])
-                    except (ConnectionResetError,ConnectionAbortedError,BrokenPipeError):
+                with lock:
+                    cli = client_table.get(cid)
+                    if cli:
+                        sock,cipher,nonce,aad = cli["sock"],cli["cipher"],cli["nonce"],cli["aad"]
                         try:
-                            sock.close()
-                        except OSError:
-                            pass
-                        with lock:
+                            send_ce(sock,cipher,message,nonce,aad,args["level"],args["fmt"])
+                        except (ConnectionResetError,ConnectionAbortedError,BrokenPipeError):
+                            try:
+                                sock.close()
+                            except OSError:
+                                pass
                             client_table.pop(cid,None)
-                    except (TimeoutError):
+                        except (TimeoutError,BlockingIOError):
+                            queue.append((cid,message))
+                        except Exception as e:
+                            print("".join(traceback.format_exception(e)))
+                        else:
+                            client_table[cid]["nonce"] = bhash(client_table[cid]["nonce"],12)
+            time.sleep(args["sleep_time"])
+        else:
+            time.sleep(args["sleep_time"])
