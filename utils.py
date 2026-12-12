@@ -81,6 +81,8 @@ def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict
     while args["running"]:
         try:
             conn,addr = sock.accept()
+        except (TimeoutError,BlockingIOError):
+            time.sleep(args["sleep_time"])
         except Exception as e:
             print("".join(traceback.format_exception(e)))
         else:
@@ -113,3 +115,24 @@ def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict
             else:
                 conn.close()
                 continue
+def send_thread(queue:list[tuple[int,bytes | bytearray]],client_table:dict[int,dict[str,Any]] | dict,lock:threading.Lock,args:dict[str,Any]):
+    while args["running"]:
+        while queue:
+            try:
+                cid,message = queue.pop(0)
+            except IndexError:
+                continue
+            else:
+                cli = client_table.get(cid)
+                if cli:
+                    sock,cipher,nonce,aad = cli["sock"],cli["cipher"],cli["nonce"],cli["aad"]
+                    try:
+                        send_ce(sock,cipher,message,nonce,aad,args["level"],args["fmt"])
+                    except (ConnectionResetError,ConnectionAbortedError,BrokenPipeError):
+                        try:
+                            sock.close()
+                        except OSError:
+                            pass
+                        with lock:
+                            client_table.pop(cid,None)
+                    except (TimeoutError):
