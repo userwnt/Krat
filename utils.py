@@ -142,6 +142,5 @@ def send_thread(queue:list[tuple[int,bytes | bytearray]],client_table:dict[int,d
                             print("".join(traceback.format_exception(e)))
                         else:
                             client_table[cid]["nonce"] = bhash(client_table[cid]["nonce"],12)
-            time.sleep(args["sleep_time"])
         else:
             time.sleep(args["sleep_time"])
