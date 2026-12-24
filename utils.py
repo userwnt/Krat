@@ -132,6 +132,8 @@ def send_thread(queue:list[tuple[int,bytes | bytearray]],client_table:dict[int,d
                     cid,message = queue.pop(0)
                 except IndexError:
                     break
+                except TypeError:
+                    continue
                 else:
                     with lock:
                         cli = client_table.get(cid)
