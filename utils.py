@@ -78,54 +78,63 @@ def recv_ce(sock:socket.socket,cipher:ChaCha20Poly1305,nonce:bytearray | bytes,a
     return zst.decompress(cipher.decrypt(nonce,data,aad_data))
 def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict[int,dict[str,Any]] | dict,lock:threading.Lock,args:dict[str,Any],idg:count[int]):
     pub_key = priv_key.public_key().public_bytes(serialization.Encoding.Raw,serialization.PublicFormat.Raw)
-    while args["running"]:
-        try:
-            conn,addr = sock.accept()
-        except (TimeoutError,BlockingIOError):
-            time.sleep(args["sleep_time"])
-        except Exception as e:
-            print("".join(traceback.format_exception(e)))
-        else:
-            ok = False
-            for _ in range(args["retry_count"]):
-                try:
-                    send(conn,pub_key,args["fmt"])
-                except Exception as e:
-                    print("".join(traceback.format_exception(e)))
-                else:
-                    ok = True
-                    break
-            if ok:
-                conn.settimeout(args["timeout"])
-                try:
-                    cli_pub = bytes(recv(conn,args["head_len"],args["fmt"],args["sleep_time"],args["retry_count"]))
-                except (IncompleteHeaderError,IncompletePayloadError,InvalidHeaderError,NoMessageError,ConnectionAbortedError,ConnectionResetError):
-                    conn.close()
-                    continue
-                else:
-                    if len(cli_pub) == 32:
-                        share_key = priv_key.exchange(X25519PublicKey.from_public_bytes(cli_pub))
-                        key,nonce,aad = bhash(share_key,32),bhash(share_key,12),bhash(share_key,64)
-                        with lock:
-                            cid = next(idg)
-                            client_table[cid] = {"sock":conn,"addr":addr,"cipher":ChaCha20Poly1305(key),"nonce":nonce,"aad":aad,"id":cid}
-                            conn.settimeout(None)
+    while True:
+        while args["running"]:
+            try:
+                conn,addr = sock.accept()
+            except (TimeoutError,BlockingIOError):
+                time.sleep(args["sleep_time"])
+            except Exception as e:
+                print("".join(traceback.format_exception(e)))
+            else:
+                ok = False
+                for _ in range(args["retry_count"]):
+                    try:
+                        send(conn,pub_key,args["fmt"])
+                    except Exception as e:
+                        print("".join(traceback.format_exception(e)))
                     else:
+                        ok = True
+                        break
+                if ok:
+                    conn.settimeout(args["timeout"])
+                    try:
+                        cli_pub = bytes(recv(conn,args["head_len"],args["fmt"],args["sleep_time"],args["retry_count"]))
+                    except (IncompleteHeaderError,IncompletePayloadError,InvalidHeaderError,NoMessageError,ConnectionAbortedError,ConnectionResetError):
                         conn.close()
                         continue
-            else:
-                conn.close()
-                continue
+                    else:
+                        if len(cli_pub) == 32:
+                            try:
+                                share_key = priv_key.exchange(X25519PublicKey.from_public_bytes(cli_pub))
+                            except Exception as e:
+                                print("".join(traceback.format_exception(e)))
+                                conn.close()
+                                continue
+                            else:
+                                key,nonce,aad = bhash(share_key,32),bhash(share_key,12),bhash(share_key,64)
+                                with lock:
+                                    cid = next(idg)
+                                    client_table[cid] = {"sock":conn,"addr":addr,"cipher":ChaCha20Poly1305(key),"nonce":nonce,"aad":aad,"id":cid}
+                        else:
+                            conn.close()
+                            continue
+                else:
+                    conn.close()
+                    continue
+        else:
+            time.sleep(args["sleep_time"])
 def send_thread(queue:list[tuple[int,bytes | bytearray]],client_table:dict[int,dict[str,Any]] | dict,lock:threading.Lock,args:dict[str,Any]):
-    while args["running"]:
-        while queue:
-            try:
-                cid,message = queue.pop(0)
-            except IndexError:
-                break
-            else:
-                with lock:
-                    cli = client_table.get(cid)
+    while True:
+        while args["running"]:
+            while queue:
+                try:
+                    cid,message = queue.pop(0)
+                except IndexError:
+                    break
+                else:
+                    with lock:
+                        cli = client_table.get(cid)
                     if cli:
                         sock,cipher,nonce,aad = cli["sock"],cli["cipher"],cli["nonce"],cli["aad"]
                         try:
@@ -135,12 +144,18 @@ def send_thread(queue:list[tuple[int,bytes | bytearray]],client_table:dict[int,d
                                 sock.close()
                             except OSError:
                                 pass
-                            client_table.pop(cid,None)
+                            with lock:
+                                client_table.pop(cid,None)
                         except (TimeoutError,BlockingIOError):
                             queue.append((cid,message))
                         except Exception as e:
                             print("".join(traceback.format_exception(e)))
-                        else:
-                            client_table[cid]["nonce"] = bhash(client_table[cid]["nonce"],12)
+                        with lock:
+                            try:
+                                client_table[cid]["nonce"] = bhash(client_table[cid]["nonce"],12)
+                            except KeyError:
+                                pass
+            else:
+                time.sleep(args["sleep_time"])
         else:
             time.sleep(args["sleep_time"])
