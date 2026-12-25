@@ -11,9 +11,6 @@ import zstandard as zst
 import hashlib
 import threading
 import traceback
-class NoMessageError(Exception):
-    def __init__(self):
-        super().__init__("no message available")
 class IncompleteHeaderError(Exception):
     def __init__(self, expected: int, actual: int):
         super().__init__(
@@ -46,47 +43,38 @@ def send_ce(sock:socket.socket,cipher:ChaCha20Poly1305,message:bytes | bytearray
         level = 3
     data = cipher.encrypt(nonce,zst.compress(message,level),aad_data)
     send(sock,data,fmt)
-def _r(sock:socket.socket,size:int,err:IncompleteHeaderError | IncompletePayloadError,sleep_time:int | float = 0.25,count:int | None = None) -> bytearray:
+def _r(sock:socket.socket,size:int,err:IncompleteHeaderError | IncompletePayloadError,sleep_time:int | float = 0.25) -> bytearray:
     pool = bytearray()
-    if count: ec = 0
     while len(pool) < size:
         try:
             data = sock.recv(size - len(pool))
         except (TimeoutError,BlockingIOError):
-            if count:
-                ec += 1
-                if ec == count:
-                    raise NoMessageError
-            else:
-                time.sleep(sleep_time)
-                continue
+            time.sleep(sleep_time)
+            continue
         else:
             if not data:
                 raise err(size,len(pool))
             else:
                 pool += data
     return pool
-def recv(sock:socket.socket,head_len:int = 4,fmt:str = ">I",sleep_time = 0.25,count:int | None = None) -> bytearray:
-    head = _r(sock,head_len,IncompleteHeaderError,sleep_time,count)
+def recv(sock:socket.socket,head_len:int = 4,fmt:str = ">I",sleep_time = 0.25) -> bytearray:
+    head = _r(sock,head_len,IncompleteHeaderError,sleep_time)
     try:
         body_len = struct.unpack(fmt,head)[0]
     except struct.error as e:
         raise InvalidHeaderError(fmt,head,str(e)) from e
     else:
-        body = _r(sock,body_len,IncompletePayloadError,sleep_time,count)
+        body = _r(sock,body_len,IncompletePayloadError,sleep_time)
     return body
-def recv_ce(sock:socket.socket,cipher:ChaCha20Poly1305,nonce:bytearray | bytes,aad_data:bytes | bytearray = b"",head_len:int = 4,fmt:str = ">I",sleep_time = 0.25,count:int | None = None) -> bytearray:
-    data = recv(sock,head_len,fmt,sleep_time,count)
+def recv_ce(sock:socket.socket,cipher:ChaCha20Poly1305,nonce:bytearray | bytes,aad_data:bytes | bytearray = b"",head_len:int = 4,fmt:str = ">I",sleep_time = 0.25) -> bytearray:
+    data = recv(sock,head_len,fmt,sleep_time)
     return zst.decompress(cipher.decrypt(nonce,data,aad_data))
 def recv_thread(args:dict[str,Any] | dict,cli:dict[str,Any],lock:threading.Lock):
     while not cli["die"]:
         try:
-            message = recv_ce(cli["sock"],cli["cipher"],cli["nonce"],cli["aad"],args["head_len"],args["fmt"],args["sleep_time"],args["retry_count"])
+            message = recv_ce(cli["sock"],cli["cipher"],cli["nonce"],cli["aad"],args["head_len"],args["fmt"],args["sleep_time"])
         except (InvalidHeaderError,InvalidTag,IncompletePayloadError,IncompleteHeaderError,ConnectionResetError,ConnectionAbortedError,BrokenPipeError):
             cli["die"] = True
-        except NoMessageError:
-            with lock:
-                cli["nonce"] = bhash(cli["nonce"],12)
         except Exception as e:
             print("".join(traceback.format_exception(e)))
         else:
@@ -117,7 +105,7 @@ def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict
                     conn.settimeout(args["timeout"])
                     try:
                         cli_pub = bytes(recv(conn,args["head_len"],args["fmt"],args["sleep_time"],args["retry_count"]))
-                    except (IncompleteHeaderError,IncompletePayloadError,InvalidHeaderError,NoMessageError,ConnectionAbortedError,ConnectionResetError):
+                    except (IncompleteHeaderError,IncompletePayloadError,InvalidHeaderError,ConnectionAbortedError,ConnectionResetError):
                         conn.close()
                         continue
                     else:
@@ -172,11 +160,12 @@ def send_thread(queue:list[tuple[int,bytes | bytearray]],client_table:dict[int,d
                                 queue.append((cid,message))
                             except Exception as e:
                                 print("".join(traceback.format_exception(e)))
-                            with lock:
-                                try:
-                                    client_table[cid]["nonce"] = bhash(client_table[cid]["nonce"],12)
-                                except KeyError:
-                                    pass
+                            else:
+                                with lock:
+                                    try:
+                                        client_table[cid]["nonce"] = bhash(client_table[cid]["nonce"],12)
+                                    except KeyError:
+                                        pass
                     else:
                         with lock:
                             client_table.pop(cid,None)
