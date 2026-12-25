@@ -12,10 +12,8 @@ import hashlib
 import threading
 import traceback
 class NoMessageError(Exception):
-    def __init__(self,received:bytes | None = None,expected_size:int | None = None):
+    def __init__(self):
         super().__init__("no message available")
-        self.received = received
-        self.expected_size = expected_size
 class IncompleteHeaderError(Exception):
     def __init__(self, expected: int, actual: int):
         super().__init__(
@@ -58,10 +56,7 @@ def _r(sock:socket.socket,size:int,err:IncompleteHeaderError | IncompletePayload
             if count:
                 ec += 1
                 if ec == count:
-                    if not pool:
-                        raise NoMessageError
-                    else:
-                        raise NoMessageError(bytes(pool),size)
+                    raise NoMessageError
             else:
                 time.sleep(sleep_time)
                 continue
@@ -83,6 +78,19 @@ def recv(sock:socket.socket,head_len:int = 4,fmt:str = ">I",sleep_time = 0.25,co
 def recv_ce(sock:socket.socket,cipher:ChaCha20Poly1305,nonce:bytearray | bytes,aad_data:bytes | bytearray = b"",head_len:int = 4,fmt:str = ">I",sleep_time = 0.25,count:int | None = None) -> bytearray:
     data = recv(sock,head_len,fmt,sleep_time,count)
     return zst.decompress(cipher.decrypt(nonce,data,aad_data))
+def recv_thread(args:dict[str,Any] | dict,cli:dict[str,Any]):
+    while not cli["die"]:
+        try:
+            message = recv_ce(cli["sock"],cli["cipher"],cli["nonce"],cli["aad"],args["head_len"],args["fmt"],args["sleep_time"],args["retry_count"])
+        except (InvalidHeaderError,InvalidTag,IncompletePayloadError,IncompleteHeaderError,ConnectionResetError,ConnectionAbortedError,BrokenPipeError):
+            cli["die"] = True
+        except NoMessageError:
+            pass
+        except Exception as e:
+            print("".join(traceback.format_exception(e)))
+        else:
+            cli["messages"].append(message)
+        cli["nonce"] = bhash(cli["nonce"],12)
 def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict[int,dict[str,Any]] | dict,lock:threading.Lock,args:dict[str,Any],idg:count[int]):
     pub_key = priv_key.public_key().public_bytes(serialization.Encoding.Raw,serialization.PublicFormat.Raw)
     while True:
@@ -122,7 +130,9 @@ def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict
                                 key,nonce,aad = bhash(share_key,32),bhash(share_key,12),bhash(share_key,64)
                                 with lock:
                                     cid = next(idg)
-                                    client_table[cid] = {"sock":conn,"addr":addr,"cipher":ChaCha20Poly1305(key),"nonce":nonce,"aad":aad,"id":cid}
+                                    client_table[cid] = {"sock":conn,"addr":addr,"cipher":ChaCha20Poly1305(key),"nonce":nonce,"aad":aad,"id":cid,"messages":[],"die":False}
+                                    client_table[cid]["thread"] = threading.Thread(target=recv_thread,args=(args,client_table[cid]))
+                                    client_table[cid]["thread"].start()
                         else:
                             conn.close()
                             continue
@@ -144,46 +154,31 @@ def send_thread(queue:list[tuple[int,bytes | bytearray]],client_table:dict[int,d
                 else:
                     with lock:
                         cli = client_table.get(cid)
-                    if cli:
-                        sock,cipher,nonce,aad = cli["sock"],cli["cipher"],cli["nonce"],cli["aad"]
-                        try:
-                            send_ce(sock,cipher,message,nonce,aad,args["level"],args["fmt"])
-                        except (ConnectionResetError,ConnectionAbortedError,BrokenPipeError):
+                    if not cli["die"]:
+                        if cli:
+                            sock,cipher,nonce,aad = cli["sock"],cli["cipher"],cli["nonce"],cli["aad"]
                             try:
-                                sock.close()
-                                with lock:
-                                    client_table.pop(cid,None)
-                            except OSError:
-                                pass
-                        except (TimeoutError,BlockingIOError):
-                            queue.append((cid,message))
-                        except Exception as e:
-                            print("".join(traceback.format_exception(e)))
+                                send_ce(sock,cipher,message,nonce,aad,args["level"],args["fmt"])
+                            except (ConnectionResetError,ConnectionAbortedError,BrokenPipeError):
+                                try:
+                                    sock.close()
+                                    with lock:
+                                        client_table.pop(cid,None)
+                                except OSError:
+                                    pass
+                            except (TimeoutError,BlockingIOError):
+                                queue.append((cid,message))
+                            except Exception as e:
+                                print("".join(traceback.format_exception(e)))
+                            with lock:
+                                try:
+                                    client_table[cid]["nonce"] = bhash(client_table[cid]["nonce"],12)
+                                except KeyError:
+                                    pass
+                    else:
                         with lock:
-                            try:
-                                client_table[cid]["nonce"] = bhash(client_table[cid]["nonce"],12)
-                            except KeyError:
-                                pass
+                            client_table.pop(cid,None)
             else:
                 time.sleep(args["sleep_time"])
         else:
             time.sleep(args["sleep_time"])
-def recv_thread(recv_dict:dict[int,list[bytearray | bytes]] | dict,client_table:dict[int,dict[str,Any]] | dict,lock:threading.Lock,args:dict[str,Any]):
-    while True:
-        while args["running"]:
-            while client_table:
-                with lock:
-                    cs = list(client_table.values())
-                for c in cs:
-                    try:
-                        message = recv_ce(c["sock"],c["cipher"],c["nonce"],c["aad"],args["head_len"],args["fmt"],args["sleep_time"],args["count"])
-                    except (ConnectionAbortedError,ConnectionResetError,BrokenPipeError,InvalidTag,IncompletePayloadError,IncompleteHeaderError,InvalidHeaderError):
-                        try:
-                            c["sock"].close()
-                            with lock:
-                                client_table.pop(c["id"],None)
-                        except OSError:
-                            pass
-                    except NoMessageError
-            else:
-                time.sleep(args["sleep_time"])
