@@ -1,4 +1,5 @@
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey,X25519PublicKey
 from cryptography.hazmat.primitives import serialization
 from typing import Any
@@ -11,8 +12,10 @@ import hashlib
 import threading
 import traceback
 class NoMessageError(Exception):
-    def __init__(self):
+    def __init__(self,received:bytes | None = None,expected_size:int | None = None):
         super().__init__("no message available")
+        self.received = received
+        self.expected_size = expected_size
 class IncompleteHeaderError(Exception):
     def __init__(self, expected: int, actual: int):
         super().__init__(
@@ -55,9 +58,13 @@ def _r(sock:socket.socket,size:int,err:IncompleteHeaderError | IncompletePayload
             if count:
                 ec += 1
                 if ec == count:
-                    raise NoMessageError
-            time.sleep(sleep_time)
-            continue
+                    if not pool:
+                        raise NoMessageError
+                    else:
+                        raise NoMessageError(bytes(pool),size)
+            else:
+                time.sleep(sleep_time)
+                continue
         else:
             if not data:
                 raise err(size,len(pool))
@@ -73,8 +80,8 @@ def recv(sock:socket.socket,head_len:int = 4,fmt:str = ">I",sleep_time = 0.25,co
     else:
         body = _r(sock,body_len,IncompletePayloadError,sleep_time,count)
     return body
-def recv_ce(sock:socket.socket,cipher:ChaCha20Poly1305,nonce:bytearray | bytes,aad_data:bytes | bytearray = b"",head_len:int = 4,fmt:str = ">I",sleep_time = 0.25) -> bytearray:
-    data = recv(sock,head_len,fmt,sleep_time)
+def recv_ce(sock:socket.socket,cipher:ChaCha20Poly1305,nonce:bytearray | bytes,aad_data:bytes | bytearray = b"",head_len:int = 4,fmt:str = ">I",sleep_time = 0.25,count:int | None = None) -> bytearray:
+    data = recv(sock,head_len,fmt,sleep_time,count)
     return zst.decompress(cipher.decrypt(nonce,data,aad_data))
 def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict[int,dict[str,Any]] | dict,lock:threading.Lock,args:dict[str,Any],idg:count[int]):
     pub_key = priv_key.public_key().public_bytes(serialization.Encoding.Raw,serialization.PublicFormat.Raw)
@@ -144,10 +151,10 @@ def send_thread(queue:list[tuple[int,bytes | bytearray]],client_table:dict[int,d
                         except (ConnectionResetError,ConnectionAbortedError,BrokenPipeError):
                             try:
                                 sock.close()
+                                with lock:
+                                    client_table.pop(cid,None)
                             except OSError:
                                 pass
-                            with lock:
-                                client_table.pop(cid,None)
                         except (TimeoutError,BlockingIOError):
                             queue.append((cid,message))
                         except Exception as e:
@@ -161,3 +168,22 @@ def send_thread(queue:list[tuple[int,bytes | bytearray]],client_table:dict[int,d
                 time.sleep(args["sleep_time"])
         else:
             time.sleep(args["sleep_time"])
+def recv_thread(recv_dict:dict[int,list[bytearray | bytes]] | dict,client_table:dict[int,dict[str,Any]] | dict,lock:threading.Lock,args:dict[str,Any]):
+    while True:
+        while args["running"]:
+            while client_table:
+                with lock:
+                    cs = list(client_table.values())
+                for c in cs:
+                    try:
+                        message = recv_ce(c["sock"],c["cipher"],c["nonce"],c["aad"],args["head_len"],args["fmt"],args["sleep_time"],args["count"])
+                    except (ConnectionAbortedError,ConnectionResetError,BrokenPipeError,InvalidTag,IncompletePayloadError,IncompleteHeaderError,InvalidHeaderError):
+                        try:
+                            c["sock"].close()
+                            with lock:
+                                client_table.pop(c["id"],None)
+                        except OSError:
+                            pass
+                    except NoMessageError
+            else:
+                time.sleep(args["sleep_time"])
