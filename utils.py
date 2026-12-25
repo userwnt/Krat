@@ -78,19 +78,21 @@ def recv(sock:socket.socket,head_len:int = 4,fmt:str = ">I",sleep_time = 0.25,co
 def recv_ce(sock:socket.socket,cipher:ChaCha20Poly1305,nonce:bytearray | bytes,aad_data:bytes | bytearray = b"",head_len:int = 4,fmt:str = ">I",sleep_time = 0.25,count:int | None = None) -> bytearray:
     data = recv(sock,head_len,fmt,sleep_time,count)
     return zst.decompress(cipher.decrypt(nonce,data,aad_data))
-def recv_thread(args:dict[str,Any] | dict,cli:dict[str,Any]):
+def recv_thread(args:dict[str,Any] | dict,cli:dict[str,Any],lock:threading.Lock):
     while not cli["die"]:
         try:
             message = recv_ce(cli["sock"],cli["cipher"],cli["nonce"],cli["aad"],args["head_len"],args["fmt"],args["sleep_time"],args["retry_count"])
         except (InvalidHeaderError,InvalidTag,IncompletePayloadError,IncompleteHeaderError,ConnectionResetError,ConnectionAbortedError,BrokenPipeError):
             cli["die"] = True
         except NoMessageError:
-            cli["nonce"] = bhash(cli["nonce"],12)
+            with lock:
+                cli["nonce"] = bhash(cli["nonce"],12)
         except Exception as e:
             print("".join(traceback.format_exception(e)))
         else:
-            cli["messages"].append(message)
-            cli["nonce"] = bhash(cli["nonce"],12)
+            with lock:
+                cli["messages"].append(message)
+                cli["nonce"] = bhash(cli["nonce"],12)
 def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict[int,dict[str,Any]] | dict,lock:threading.Lock,args:dict[str,Any],idg:count[int]):
     pub_key = priv_key.public_key().public_bytes(serialization.Encoding.Raw,serialization.PublicFormat.Raw)
     while True:
