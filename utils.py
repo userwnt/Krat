@@ -85,7 +85,7 @@ def recv_thread(args:dict[str,Any] | dict,cli:dict[str,Any]):
         except (InvalidHeaderError,InvalidTag,IncompletePayloadError,IncompleteHeaderError,ConnectionResetError,ConnectionAbortedError,BrokenPipeError):
             cli["die"] = True
         except NoMessageError:
-            pass
+            cli["nonce"] = bhash(cli["nonce"],12)
         except Exception as e:
             print("".join(traceback.format_exception(e)))
         else:
