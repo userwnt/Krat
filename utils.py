@@ -1,3 +1,19 @@
+###########################################################################
+#                                                                         #
+#   This Source Code Form is subject to the terms of the Mozilla Public   #
+#   License, v. 2.0. If a copy of the MPL was not distributed with this   #
+#   file, You can obtain one at https://mozilla.org/MPL/2.0/.             #
+#                                                                         #
+###########################################################################
+
+#--------------------------------------------------------------------------
+
+# _  __                 _              ____      _  _____ 
+#| |/ /_ __ _   _ _ __ | |_ ___  _ __ |  _ \    / \|_   _|
+#| ' /| '__| | | | '_ \| __/ _ \| '_ \| |_) |  / _ \ | |  
+#| . \| |  | |_| | |_) | || (_) | | | |  _ <  / ___ \| |  
+#|_|\_\_|   \__, | .__/ \__\___/|_| |_|_| \_\/_/   \_\_|  
+#           |___/|_|                                      
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey,X25519PublicKey
