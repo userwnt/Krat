@@ -90,7 +90,7 @@ def recv_thread(args:dict[str,Any] | dict,cli:dict[str,Any]):
             print("".join(traceback.format_exception(e)))
         else:
             cli["messages"].append(message)
-        cli["nonce"] = bhash(cli["nonce"],12)
+            cli["nonce"] = bhash(cli["nonce"],12)
 def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict[int,dict[str,Any]] | dict,lock:threading.Lock,args:dict[str,Any],idg:count[int]):
     pub_key = priv_key.public_key().public_bytes(serialization.Encoding.Raw,serialization.PublicFormat.Raw)
     while True:
