@@ -162,28 +162,27 @@ def send_thread(queue:list[tuple[int,bytes | bytearray]],client_table:dict[int,d
                 else:
                     with lock:
                         cli = client_table.get(cid)
-                    if cli:
-                        if not cli["die"]:
-                            sock,cipher,nonce,aad = cli["sock"],cli["cipher"],cli["nonce"],cli["aad"]
+                    if (cli) and (not cli["die"]):
+                        sock,cipher,nonce,aad = cli["sock"],cli["cipher"],cli["nonce"],cli["aad"]
+                        try:
+                            send_ce(sock,cipher,message,nonce,aad,args["level"],args["fmt"])
+                        except (ConnectionResetError,ConnectionAbortedError,BrokenPipeError):
                             try:
-                                send_ce(sock,cipher,message,nonce,aad,args["level"],args["fmt"])
-                            except (ConnectionResetError,ConnectionAbortedError,BrokenPipeError):
-                                try:
-                                    sock.close()
-                                    with lock:
-                                        client_table.pop(cid,None)
-                                except OSError:
-                                    pass
-                            except (TimeoutError,BlockingIOError):
-                                queue.append((cid,message))
-                            except Exception as e:
-                                print("".join(traceback.format_exception(e)))
-                            else:
+                                sock.close()
                                 with lock:
-                                    try:
-                                        client_table[cid]["nonce"] = bhash(client_table[cid]["nonce"],12)
-                                    except KeyError:
-                                        pass
+                                    client_table.pop(cid,None)
+                            except OSError:
+                                pass
+                        except (TimeoutError,BlockingIOError):
+                            queue.append((cid,message))
+                        except Exception as e:
+                            print("".join(traceback.format_exception(e)))
+                        else:
+                            with lock:
+                                try:
+                                    client_table[cid]["nonce"] = bhash(client_table[cid]["nonce"],12)
+                                except KeyError:
+                                    pass
                     else:
                         with lock:
                             client_table.pop(cid,None)
