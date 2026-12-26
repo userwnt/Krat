@@ -162,8 +162,8 @@ def send_thread(queue:list[tuple[int,bytes | bytearray]],client_table:dict[int,d
                 else:
                     with lock:
                         cli = client_table.get(cid)
-                    if not cli["die"]:
-                        if cli:
+                    if cli:
+                        if not cli["die"]:
                             sock,cipher,nonce,aad = cli["sock"],cli["cipher"],cli["nonce"],cli["aad"]
                             try:
                                 send_ce(sock,cipher,message,nonce,aad,args["level"],args["fmt"])
