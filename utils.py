@@ -123,45 +123,42 @@ def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict
             except Exception as e:
                 print("".join(traceback.format_exception(e)))
             else:
-                ok = False
-                for _ in range(args["retry_count"]):
-                    try:
-                        send(conn,pub_key,args["fmt"])
-                    except (ConnectionResetError,ConnectionAbortedError,BrokenPipeError):
-                        break
-                    except Exception as e:
-                        print("".join(traceback.format_exception(e)))
-                    else:
-                        ok = True
-                        break
-                if ok:
-                    conn.settimeout(args["timeout"])
-                    try:
-                        cli_pub = bytes(recv(conn,args["head_len"],args["fmt"],args["sleep_time"],args["retry_count"]))
-                    except (IncompleteHeaderError,IncompletePayloadError,InvalidHeaderError,ConnectionAbortedError,ConnectionResetError,NoMessageError,IncompleteMessageError):
-                        conn.close()
-                        continue
-                    else:
-                        if len(cli_pub) == 32:
-                            try:
-                                share_key = priv_key.exchange(X25519PublicKey.from_public_bytes(cli_pub))
-                            except Exception as e:
-                                print("".join(traceback.format_exception(e)))
-                                conn.close()
-                                continue
-                            else:
-                                key,nonce,aad = bhash(share_key,32),bhash(share_key,12),bhash(share_key,64)
-                                with lock:
-                                    cid = next(idg)
-                                    client_table[cid] = {"sock":conn,"addr":addr,"cipher":ChaCha20Poly1305(key),"nonce":nonce,"aad":aad,"id":cid,"messages":[],"die":False}
-                                    client_table[cid]["thread"] = threading.Thread(target=recv_thread,args=(args,client_table[cid],lock))
-                                    client_table[cid]["thread"].start()
-                        else:
-                            conn.close()
-                            continue
-                else:
+                try:
+                    send(conn,pub_key,args["fmt"])
+                except (ConnectionResetError,ConnectionAbortedError,BrokenPipeError):
                     conn.close()
                     continue
+                except Exception as e:
+                    print("".join(traceback.format_exception(e)))
+                else:
+                    conn.settimeout(args["timeout"])
+                    ok = False
+                    for _ in range(args["retry_count"]):
+                        try:
+                            cli_pub = bytes(recv(conn,args["head_len"],args["fmt"],args["sleep_time"],args["retry_count"]))
+                            ok = True
+                            break
+                        except (IncompleteHeaderError,IncompletePayloadError,InvalidHeaderError,ConnectionAbortedError,ConnectionResetError,NoMessageError):
+                            break
+                        except IncompleteMessageError:
+                            continue
+                        except Exception as e:
+                            print("".join(traceback.format_exception(e)))
+                    if (ok) and (len(cli_pub) == 32):
+                        try:
+                            share_key = priv_key.exchange(X25519PublicKey.from_public_bytes(cli_pub))
+                        except Exception as e:
+                            print("".join(traceback.format_exception(e)))
+                        else:
+                            key,nonce,aad = bhash(share_key,32),bhash(share_key,12),bhash(share_key,64)
+                            with lock:
+                                cid = next(idg)
+                                client_table[cid] = {"sock":conn,"addr":addr,"cipher":ChaCha20Poly1305(key),"nonce":nonce,"aad":aad,"id":cid,"messages":[],"die":False}
+                                client_table[cid]["thread"] = threading.Thread(target=recv_thread,args=(args,client_table[cid],lock))
+                                client_table[cid]["thread"].start()
+                    else:
+                        conn.close()
+                        continue
         else:
             time.sleep(args["sleep_time"])
 def send_thread(queue:list[tuple[int,bytes | bytearray]],client_table:dict[int,dict[str,Any]] | dict,lock:threading.Lock,args:dict[str,Any]):
