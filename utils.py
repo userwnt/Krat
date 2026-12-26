@@ -112,6 +112,8 @@ def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict
                 for _ in range(args["retry_count"]):
                     try:
                         send(conn,pub_key,args["fmt"])
+                    except (ConnectionResetError,ConnectionAbortedError,BrokenPipeError):
+                        break
                     except Exception as e:
                         print("".join(traceback.format_exception(e)))
                     else:
