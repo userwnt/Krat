@@ -155,6 +155,7 @@ def accept_thread(sock:socket.socket,priv_key:X25519PrivateKey,client_table:dict
                                 client_table[cid] = {"sock":conn,"addr":addr,"cipher":ChaCha20Poly1305(key),"nonce":nonce,"aad":aad,"id":cid,"messages":[],"die":False}
                                 client_table[cid]["thread"] = threading.Thread(target=recv_thread,args=(args,client_table[cid],lock))
                                 client_table[cid]["thread"].start()
+                                conn.settimeout(None)
                     else:
                         conn.close()
                         continue
