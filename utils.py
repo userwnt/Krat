@@ -80,6 +80,7 @@ def _r(sock:socket.socket,size:int,err:IncompleteHeaderError | IncompletePayload
             time.sleep(sleep_time)
             continue
         else:
+            ec = 0
             if not data:
                 raise err
             else:
