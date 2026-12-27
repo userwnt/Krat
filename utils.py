@@ -105,7 +105,6 @@ def recv_thread(args:dict[str,Any] | dict,cli:dict[str,Any],lock:threading.Lock)
             cli["die"] = True
         except (NoMessageError,IncompleteMessageError):
             time.sleep(args["sleep_time"])
-            continue
         except Exception as e:
             print("".join(traceback.format_exception(e)))
         else:
